@@ -2,7 +2,7 @@ import java.util.ArrayList;
 
 public class BoidEnvironment {
     public double OUTER_RANGE = 20;
-    private final double INNER_RANGE = 2;
+    private final double INNER_RANGE = 8;
 
     public double MIN_SPEED = 2;
     public double MAX_SPEED = 3;
@@ -34,7 +34,13 @@ public class BoidEnvironment {
     }
 
     public void addBoid(double x, double y){
-        boidList.add(new Boid(x, y));
+        // Start each boid moving in a random direction so they don't all sit still on one spot
+        Boid boid = new Boid(x, y);
+        double angle = Math.random() * 2 * Math.PI;
+        double speed = MIN_SPEED + Math.random() * (MAX_SPEED - MIN_SPEED);
+        boid.vx = Math.cos(angle) * speed;
+        boid.vy = Math.sin(angle) * speed;
+        boidList.add(boid);
     }
 
     public void removeBoid() {
@@ -64,202 +70,117 @@ public class BoidEnvironment {
     }
 
     public void updatePosition(){
-        double[] avoid = new double[boidList.size() * 2];
-        double[] align = new double[boidList.size() * 2];
-        double[] center = new double[boidList.size() * 2];
-
-        // Update loop for each boid
-        for (int i = 0; i < boidList.size(); i++) {
-            Boid boid = boidList.get(i);
-            int numVisible = 0;
-
-            for(Boid other : boidList){
-                // Check if other boids are too close/far here
-                if(!boid.equals(other)){
-
-                    // Check if this boid is too close to any other boid
-                    if(boid.distanceTo(other) <= INNER_RANGE){
-                        avoid[i] += boid.x - other.x;
-                        avoid[i+1] += boid.y - other.y;
-                    }
-
-
-                    // Check other visible boids
-                    if(boid.distanceTo(other) <= OUTER_RANGE){
-                        numVisible += 1;
-
-                        // Find average direction vector
-                        align[i] += other.vx;
-                        align[i+1] += other.vy;
-
-                        // Find average position vector
-                        center[i] += other.x;
-                        center[i+1] += other.y;
-                    }
-                }
-            }
-
-
-            // Average the direction vector
-            if(numVisible != 0) {
-                align[i] /= numVisible;
-                align[i+1] /= numVisible;
-
-                center[i] /= numVisible;
-                center[i+1] /= numVisible;
-            }
-
-            // System.out.println(boid.name + ": " +boid.x + ", " + boid.y+ "[" + boid.vx + " " + boid.vy + "]");
-        }
-
-        // Update velocity according to the checks
-        for(int i = 0; i < boidList.size(); i ++) {
-            Boid boid = boidList.get(i);
-
-            // Update position according to others
-            boid.vx += avoid[i] * AVOIDING;
-            boid.vy += avoid[i + 1] * AVOIDING;
-
-            boid.vx += (align[i] - boid.vx)* ALIGNING;
-            boid.vy += (align[i + 1] - boid.vy)* ALIGNING;
-
-            boid.vx += (center[i] - boid.x)* CENTERING;
-            boid.vy += (center[i + 1] - boid.y)* CENTERING;
-
-
-            // Keep boids on the screen
-            if (boid.y < screenBounds[0]){
-                boid.vy = boid.vy + TURN;
-            } else if(boid.x > screenBounds[1]){
-                boid.vx = boid.vx - TURN;
-            } else if(boid.y > screenBounds[2]) {
-                boid.vy = boid.vy - TURN;
-            } else if(boid.x < screenBounds[3]){
-                boid.vx = boid.vx + TURN;
-            }
-
-            double speed = Math.sqrt(boid.vx * boid.vx + boid.vy * boid.vy);
-
-            if(speed > MAX_SPEED) {
-                boid.vx = (boid.vx/speed)*MAX_SPEED;
-                boid.vy = (boid.vy/speed)*MAX_SPEED;
-            } else if(speed < MIN_SPEED) {
-                boid.vx = (boid.vx/speed)*MIN_SPEED;
-                boid.vy = (boid.vy/speed)*MIN_SPEED;
-            }
-
-            boid.x += boid.vx;
-            boid.y += boid.vy;
-
-
-        }
+        step(false, 0, 0);
     }
-
-
-   
 
     public void updatePosition(int mx, int my) {
-        double[] avoid = new double[boidList.size() * 2];
-        double[] align = new double[boidList.size() * 2];
-        double[] center = new double[boidList.size() * 2];
+        step(true, mx, my);
+    }
 
-        // Update loop for each boid
-        for (int i = 0; i < boidList.size(); i++) {
+    private void step(boolean useMouse, int mx, int my) {
+        int n = boidList.size();
+        // Two values (x, y) per boid: boid i uses slots 2*i and 2*i + 1
+        double[] avoid = new double[n * 2];
+        double[] align = new double[n * 2];
+        double[] center = new double[n * 2];
+        int[] numVisible = new int[n];
+
+        // Work out every boid's steering before moving any of them
+        for (int i = 0; i < n; i++) {
             Boid boid = boidList.get(i);
-            int numVisible = 0;
 
-            for(Boid other : boidList){
-                // Check if other boids are too close/far here
-                if(!boid.equals(other)){
+            for (Boid other : boidList) {
+                if (boid == other) {
+                    continue;
+                }
+                double dist = boid.distanceTo(other);
 
-                    // Check if this boid is too close to any other boid
-                    if(boid.distanceTo(other) <= INNER_RANGE){
-                        avoid[i] += boid.x - other.x;
-                        avoid[i+1] += boid.y - other.y;
-                    }
+                // Separation: move away from boids that are too close
+                if (dist <= INNER_RANGE) {
+                    avoid[2 * i] += boid.x - other.x;
+                    avoid[2 * i + 1] += boid.y - other.y;
+                }
 
-
-                    // Check other visible boids
-                    if(boid.distanceTo(other) <= OUTER_RANGE){
-                        numVisible += 1;
-
-                        // Find average direction vector
-                        align[i] += other.vx;
-                        align[i+1] += other.vy;
-
-                        // Find average position vector
-                        center[i] += other.x;
-                        center[i+1] += other.y;
-                    }
+                // Alignment and cohesion: look at every boid in view
+                if (dist <= OUTER_RANGE) {
+                    numVisible[i] += 1;
+                    align[2 * i] += other.vx;
+                    align[2 * i + 1] += other.vy;
+                    center[2 * i] += other.x;
+                    center[2 * i + 1] += other.y;
                 }
             }
 
-            
-
-            // Average the direction vector
-            if(numVisible != 0) {
-                align[i] /= numVisible;
-                align[i+1] /= numVisible;
-
-                center[i] /= numVisible;
-                center[i+1] /= numVisible;
+            if (numVisible[i] > 0) {
+                align[2 * i] /= numVisible[i];
+                align[2 * i + 1] /= numVisible[i];
+                center[2 * i] /= numVisible[i];
+                center[2 * i + 1] /= numVisible[i];
             }
-
         }
 
-        // Update velocity according to the checks
-        for(int i = 0; i < boidList.size(); i ++) {
+        for (int i = 0; i < n; i++) {
             Boid boid = boidList.get(i);
 
-            // Add logic here for mouse steering
-            if(boid.distanceTo(mx, my) <= MOUSE_RANGE){
-                boid.vx += (mx - boid.x) * MOUSE_ATTENTION * (MOUSE_RANGE / boid.distanceTo(mx, my));
-                boid.vy += (my - boid.y) * MOUSE_ATTENTION * (MOUSE_RANGE / boid.distanceTo(mx, my));
+            if (useMouse) {
+                double mouseDist = boid.distanceTo(mx, my);
+
+                // Steer towards the mouse when it's in range
+                if (mouseDist <= MOUSE_RANGE && mouseDist > 0) {
+                    boid.vx += (mx - boid.x) * MOUSE_ATTENTION * (MOUSE_RANGE / mouseDist);
+                    boid.vy += (my - boid.y) * MOUSE_ATTENTION * (MOUSE_RANGE / mouseDist);
+                }
+
+                // ...but back off when right next to it
+                if (mouseDist <= 80) {
+                    boid.vx += (boid.x - mx) * MOUSE_ATTENTION;
+                    boid.vy += (boid.y - my) * MOUSE_ATTENTION;
+                }
             }
 
-            if(boid.distanceTo(mx, my) <= 80){
-                boid.vx += (boid.x - mx) * MOUSE_ATTENTION;
-                boid.vy += (boid.y - mx) * MOUSE_ATTENTION;
+            boid.vx += avoid[2 * i] * AVOIDING;
+            boid.vy += avoid[2 * i + 1] * AVOIDING;
+
+            // A boid with no neighbours in view has nothing to align with or move towards
+            if (numVisible[i] > 0) {
+                boid.vx += (align[2 * i] - boid.vx) * ALIGNING;
+                boid.vy += (align[2 * i + 1] - boid.vy) * ALIGNING;
+
+                boid.vx += (center[2 * i] - boid.x) * CENTERING;
+                boid.vy += (center[2 * i + 1] - boid.y) * CENTERING;
             }
 
-
-            // Update velocity according to others
-            boid.vx += avoid[i] * AVOIDING;
-            boid.vy += avoid[i + 1] * AVOIDING;
-
-            boid.vx += (align[i] - boid.vx)* ALIGNING;
-            boid.vy += (align[i + 1] - boid.vy)* ALIGNING;
-
-            boid.vx += (center[i] - boid.x)* CENTERING;
-            boid.vy += (center[i + 1] - boid.y)* CENTERING;
-
-
-            // Keep boids on the screen
-            if (boid.y < screenBounds[0]){
-                boid.vy = boid.vy + TURN;
-            } else if(boid.x > screenBounds[1]){
-                boid.vx = boid.vx - TURN;
-            } else if(boid.y > screenBounds[2]) {
-                boid.vy = boid.vy - TURN;
-            } else if(boid.x < screenBounds[3]){
-                boid.vx = boid.vx + TURN;
+            // Keep boids on the screen (checked separately so corners push both ways)
+            if (boid.y < screenBounds[0]) {
+                boid.vy += TURN;
+            }
+            if (boid.x > screenBounds[1]) {
+                boid.vx -= TURN;
+            }
+            if (boid.y > screenBounds[2]) {
+                boid.vy -= TURN;
+            }
+            if (boid.x < screenBounds[3]) {
+                boid.vx += TURN;
             }
 
             double speed = Math.sqrt(boid.vx * boid.vx + boid.vy * boid.vy);
 
-            if(speed > MAX_SPEED) {
-                boid.vx = (boid.vx/speed)*MAX_SPEED;
-                boid.vy = (boid.vy/speed)*MAX_SPEED;
-            } else if(speed < MIN_SPEED) {
-                boid.vx = (boid.vx/speed)*MIN_SPEED;
-                boid.vy = (boid.vy/speed)*MIN_SPEED;
+            if (speed == 0) {
+                // No direction to scale, so pick one at random
+                double angle = Math.random() * 2 * Math.PI;
+                boid.vx = Math.cos(angle) * MIN_SPEED;
+                boid.vy = Math.sin(angle) * MIN_SPEED;
+            } else if (speed > MAX_SPEED) {
+                boid.vx = (boid.vx / speed) * MAX_SPEED;
+                boid.vy = (boid.vy / speed) * MAX_SPEED;
+            } else if (speed < MIN_SPEED) {
+                boid.vx = (boid.vx / speed) * MIN_SPEED;
+                boid.vy = (boid.vy / speed) * MIN_SPEED;
             }
 
             boid.x += boid.vx;
             boid.y += boid.vy;
-
-
         }
     }
-
 }
